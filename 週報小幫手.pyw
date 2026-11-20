@@ -493,9 +493,12 @@ class App(tk.Tk):
     def _build_footer(self):
         foot = tk.Frame(self, bg=SIDE, padx=40, pady=14)
         foot.pack(side="bottom", fill="x")
-        self.status = tk.Label(foot, text="", font=FONT, bg=SIDE, fg=GREEN, anchor="w")
+        # 訊息區最後才 pack：右邊按鈕先拿到完整寬度，長訊息在剩下的寬度內換行，不會把按鈕擠出去
+        self.status_box = tk.Frame(foot, bg=SIDE)
+        self.status = tk.Label(self.status_box, text="", font=FONT, bg=SIDE, fg=GREEN, anchor="w", justify="left")
         self.status.pack(side="left")
-        self.undo_btn = Button(foot, "復原", lambda: None, kind="outline", font=FONT_SM, padx=8, pady=2)
+        self.undo_btn = Button(self.status_box, "復原", lambda: None, kind="outline", font=FONT_SM, padx=8, pady=2)
+        self.status_box.bind("<Configure>", lambda e: self._fit_status())
 
         # 由右往左：產生並寄送 → 分隔 → 重寄這份舊檔
         self.gen_btn = Button(foot, f"產生並開 {self._mail_name()}", self.generate, kind="primary",
@@ -514,6 +517,14 @@ class App(tk.Tk):
         self._tooltip(self.file_chip, "要寄出的週報 Word，點一下可以換成別份", above=True)
         self.mail_file.trace_add("write", lambda *_: self._update_chip())
         self._update_chip()
+        self.status_box.pack(side="left", fill="x", expand=True, padx=(0, 18))
+
+    def _fit_status(self):
+        """訊息換行寬度 = 訊息區寬度扣掉「復原」鈕（有顯示時）。"""
+        w = self.status_box.winfo_width()
+        if self.undo_btn.winfo_manager():
+            w -= self.undo_btn.winfo_reqwidth() + 10
+        self.status.configure(wraplength=max(w, 120))
 
     def _update_chip(self):
         p = self.mail_file.get()
@@ -842,6 +853,7 @@ class App(tk.Tk):
                 undo()
             self.undo_btn._cmd = do
             self.undo_btn.pack(side="left", padx=(10, 0), after=self.status)
+        self._fit_status()
         if color == GREEN:
             self._toast_job = self.after(6000, self._clear_toast)
 
@@ -1528,15 +1540,17 @@ class App(tk.Tk):
     def _open_mail(self, path, date, prefix="", mask=None):
         name = self._mail_name()
         app = "Outlook（classic）" if R.MAIL_VIA == "outlook" else "Gmail"
-        done = ("Gmail 草稿已開好：把檔案總管選好的週報拖進信裡，確認後按傳送" if R.MAIL_VIA == "gmail"
-                else f"Outlook 郵件已開好：{R.mail_subject(date)}，確認後按傳送")
+        if R.MAIL_VIA == "gmail":
+            done = prefix + "Gmail 草稿已開好：把檔案總管選好的週報拖進信裡，確認後按傳送"
+        else:  # Outlook 視窗自己會跳出來，不用再講；只有重寄（沒前綴）時給一句短的
+            done = prefix.rstrip("・") or "✓ Outlook 郵件已開好"
 
         def failed(e):
             self._toast(prefix.rstrip("・"))
             messagebox.showwarning("週報小幫手", f"開不了 {app}：\n{e}\n\n週報 Word 在：{path}")
 
         self._run_busy(f"正在開啟 {name}…", lambda: R.send_mail(path, date),
-                       lambda _: self._toast(prefix + done), failed, prefix, mask)
+                       lambda _: self._toast(done), failed, prefix, mask)
 
     def _todo_text(self, key):
         it = self.state_["todos"][key[0]][key[1]]
@@ -1588,7 +1602,7 @@ class App(tk.Tk):
             self.manual = set(self.vars)
             self._inserted.clear()  # 那些待辦已刪除，寫進紀錄的行就是正式工作項目了
             self.mail_file.set(str(path))
-            self._open_mail(path, date, f"✓ {path.name}（刪除 {len(done)} 筆已完成待辦）・", note)
+            self._open_mail(path, date, f"✓ {path.name}・", note)
 
         def failed(e):
             if isinstance(e, PermissionError):
