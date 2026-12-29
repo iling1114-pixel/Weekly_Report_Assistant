@@ -2,6 +2,7 @@
 import copy
 import datetime as dt
 import json
+import os
 import re
 import shutil
 import sys
@@ -293,9 +294,38 @@ def normalize(state):
     return {"projects": names, "todos": {n: todos.get(n, []) for n in names}}
 
 
+TODOS_BAK = TODOS.with_suffix(".json.bak")
+TODOS_BROKEN = TODOS.with_suffix(".json.broken")
+
+
+def _write_atomic(path, text):
+    """先寫到 .tmp 再一次換名：存到一半當機也不會留下半個檔。"""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _read_todos(path):
+    """讀不了或格式不對就丟例外。"""
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(state, dict):
+        raise ValueError("todos 格式不對")
+    return normalize(state)
+
+
 def load_state():
     if TODOS.exists():
-        return normalize(json.loads(TODOS.read_text(encoding="utf-8")))
+        try:
+            return _read_todos(TODOS)
+        except Exception:
+            # 壞掉的檔改名留著（不刪，之後還能救），改讀備份
+            os.replace(TODOS, TODOS_BROKEN)
+            try:
+                state = _read_todos(TODOS_BAK)
+                _write_atomic(TODOS, json.dumps(state, ensure_ascii=False, indent=2))
+                return state
+            except Exception:
+                pass  # 備份也不能用：當作第一次執行，往下走
     # 第一次執行：用設定裡的專案清單，待辦全空
     if SETTINGS.exists():
         return normalize({"projects": list(FIXED_PROJECTS), "todos": {}})
@@ -321,7 +351,7 @@ def load_draft():
 
 
 def save_draft(text):
-    DRAFT.write_text(text.rstrip() + "\n", encoding="utf-8")
+    _write_atomic(DRAFT, text.rstrip() + "\n")
 
 
 def clear_draft():
@@ -352,9 +382,13 @@ def import_report(path):
 
 
 def save_state(state):
-    if TODOS.exists():
-        shutil.copyfile(TODOS, TODOS.with_suffix(".json.bak"))
-    TODOS.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 目前的檔讀得了才拿來當備份，壞檔不會蓋掉好的備份
+    try:
+        _read_todos(TODOS)
+        shutil.copyfile(TODOS, TODOS_BAK)
+    except Exception:
+        pass
+    _write_atomic(TODOS, json.dumps(state, ensure_ascii=False, indent=2))
 
 
 def resolve(state, name):
@@ -524,7 +558,7 @@ def load_settings():
 
 
 def save_settings(s):
-    SETTINGS.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_atomic(SETTINGS, json.dumps(s, ensure_ascii=False, indent=2))
     return load_settings()
 
 
