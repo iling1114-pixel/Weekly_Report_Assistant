@@ -6,7 +6,7 @@ import os
 import re
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, ttk
 
 import report as R
 
@@ -487,6 +487,8 @@ class App(tk.Tk):
         self.new.insert("1.0", NEW_HINT)
         self.new.configure(fg=HINT_FG)
         self._setup_list_box(self.new, NEW_HINT, reset=True)
+        self.new.edit_modified(False)
+        self.new.bind("<<Modified>>", lambda e: (self.new.edit_modified(False), self._hang(self.new)))
         self.new.bind("<Control-Return>", lambda e: (self.add(), "break")[1])
         Button(add, "＋ 新增待辦", self.add, kind="ghost", font=FONT_SM).grid(row=2, column=0, sticky="w", pady=(4, 0))
         tk.Label(add, text="Ctrl+Enter", font=FONT_SM, bg=BG, fg=HINT_FG).grid(row=2, column=0, sticky="e")
@@ -555,6 +557,20 @@ class App(tk.Tk):
         t.bind("<Tab>", lambda e: self._list_indent(t, True, reset))
         t.bind("<Shift-Tab>", lambda e: self._list_indent(t, False, reset))
         t.bind("<<Paste>>", lambda e: self._list_paste(t, reset))
+        self._hang(t)
+
+    def _hang(self, t):
+        """同一項折行後對齊第一個字（不是對齊編號或「-」）。只改顯示，不動文字內容。"""
+        for tag in t.tag_names():
+            if tag.startswith("hang"):
+                t.tag_remove(tag, "1.0", "end")
+        f = tkfont.Font(root=self, font=FONT)
+        for i, line in enumerate(t.get("1.0", "end-1c").split("\n"), 1):
+            m = R.LV0.match(line) or R.LV1.match(line)
+            if m:
+                w = f.measure(m.group())
+                t.tag_configure(f"hang{w}", lmargin2=w)
+                t.tag_add(f"hang{w}", f"{i}.0", f"{i + 1}.0")
 
     def _list_paste(self, t, reset):
         """貼上多行文字時自動整理成清單：沒編號的行補「1. 」，「-」「•」開頭的變小項，最後重新編號。
@@ -1326,6 +1342,7 @@ class App(tk.Tk):
 
     def _on_work_change(self, t):
         t.edit_modified(False)
+        self._hang(t)  # 縮排會影響折行數，要在算高度之前
         self._fit(t)
         if self.focus_get() is t:  # 自己在打字（不是勾待辦自動寫入）才捲
             self.after(20, lambda: self._scroll_to_cursor(t))
