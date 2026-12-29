@@ -311,7 +311,8 @@ class App(tk.Tk):
 
     # ---------- 版面 ----------
     def _text(self, parent, height=None):
-        t = tk.Text(parent, font=FONT, wrap="word", undo=True, relief="flat", bg=BG, fg=TEXT,
+        # 中文整句沒有空格，用 word 會把整句推到「-」的下一行，所以逐字換行
+        t = tk.Text(parent, font=FONT, wrap="char", undo=True, relief="flat", bg=BG, fg=TEXT,
                     padx=14, pady=12, spacing1=2, spacing3=2, insertbackground=TEXT,
                     selectbackground=SELECT_BG, selectforeground=TEXT,
                     highlightthickness=1, highlightbackground=LINE, highlightcolor=BLUE)
